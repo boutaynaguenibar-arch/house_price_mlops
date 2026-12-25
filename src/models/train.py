@@ -33,6 +33,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger("models.train")
 
+# -------- MLflow configuration --------
+mlflow.set_tracking_uri("http://localhost:5000")
+mlflow.set_experiment("house-price-prediction")
 
 def load_params(params_path: str = "params.yaml") -> dict:
     with open(params_path, "r") as f:
@@ -157,25 +160,52 @@ def main():
         f"Split: {len(X_train)} train rows | {len(X_test)} test rows"
     )
 
-    # --------- Train ---------
-    model = get_model(params)
-    logger.info("Training model...")
-    model.fit(X_train, y_train)
-    logger.info("Training complete.")
+ 
+    # --------- MLflow Run ---------
+    with mlflow.start_run(run_name="random_forest_run"):
 
-    # --------- Evaluate ----------
-    metrics = evaluate_model(model, X_test, y_test)
+        # Log parameters
+        model_type = params["train"]["model"]
+        mlflow.log_param("model_type", model_type)
+        mlflow.log_param("random_state", params["train"]["random_state"])
 
-    # --------- Log to MLflow ---------
+        if model_type == "random_forest":
+            rf_params = params["train"]["random_forest"]
+            mlflow.log_param("n_estimators", rf_params["n_estimators"])
+            mlflow.log_param("max_depth", rf_params["max_depth"])
+            mlflow.log_param("min_samples_split", rf_params["min_samples_split"])
 
-    # --------- Save model artifact locally ----------
-    # We save a local copy in addition to the MLflow artifact store.
-    # DVC will version this file. The inference API loads from this path.
-    joblib.dump(model, model_artifact_path)
-    logger.info(f"Saved model artifact → {model_artifact_path}")
-    # Save metrics for DVC tracking
-    save_metrics(metrics)
+        # Train model
+        model = get_model(params)
+        logger.info("Training model...")
+        model.fit(X_train, y_train)
+        logger.info("Training complete.")
+
+        # Evaluate model
+        metrics = evaluate_model(model, X_test, y_test)
+
+        # Log metrics
+        mlflow.log_metric("mae", metrics["mae"])
+        mlflow.log_metric("rmse", metrics["rmse"])
+        mlflow.log_metric("r2", metrics["r2"])
+
+        # Log model artifact to MLflow
+        mlflow.sklearn.log_model(
+    model,
+    name="model",
+    skops_trusted_types=["sklearn.tree._tree.Tree"]
+)
+
+        # Save model artifact locally
+        joblib.dump(model, model_artifact_path)
+        logger.info(f"Saved model artifact -> {model_artifact_path}")
+
+        # Save metrics for DVC
+        save_metrics(metrics)
+
     logger.info("Training pipeline complete.")
+
+
 
 
 if __name__ == "__main__":

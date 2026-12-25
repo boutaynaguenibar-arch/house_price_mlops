@@ -57,3 +57,6 @@ reports/*.json
 *.log
 logs/
 
+.venv_mlflow/
+mlartifacts/
+mlflow.db
